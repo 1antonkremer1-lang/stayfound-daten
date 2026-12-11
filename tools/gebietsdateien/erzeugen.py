@@ -98,9 +98,14 @@ def read_pbf(path, target, index_spec):
 
         # Wie RoadStore.readWay: fehlt ein Punkt, wird die ganze Strasse ausgelassen.
         if complete and is_road:
-            row = kodierung.way_row(obj.id, dict((tag.k, tag.v) for tag in tags), ids, lat_e7, lon_e7)
+            way_tags = dict((tag.k, tag.v) for tag in tags)
+            row = kodierung.way_row(obj.id, way_tags, ids, lat_e7, lon_e7)
             if row is not None:
                 target.add_way(row)
+                # Tempolimit und Spuren (Tabelle wayinfo), nur wenn die Strasse etwas davon hat.
+                info = kodierung.way_info_row(obj.id, way_tags)
+                if info is not None:
+                    target.add_way_info(info)
 
     if not timestamp and newest is not None:
         timestamp = newest.astimezone(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
