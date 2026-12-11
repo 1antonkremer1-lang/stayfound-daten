@@ -7,10 +7,19 @@ Aufbau der Datei (Format 1):
   poi(cell INTEGER, lat REAL, lon REAL, kind TEXT, name TEXT, info TEXT)
                                                                Orte auf der Karte (orte.py), wie orte.db (PoiStore),
                                                                ohne Spalte area; cell wie bei addr
+  wayinfo(id INTEGER PRIMARY KEY, maxspeed, maxspeed_fwd, maxspeed_back, lanes, lanes_fwd, lanes_back)
+                                                               Tempolimit und Spuren (kodierung.way_info_row) als
+                                                               Rohtext, nur fuer Strassen mit einer dieser Angaben;
+                                                               id wie in way
   meta(key TEXT PRIMARY KEY, value TEXT)
 Indexe wie in der App: addr_cell (OfflineAddressStore), way_south (RoadStore) und poi_cell (PoiStore).
-Die Tabelle poi kam spaeter dazu. Das Format bleibt 1: Die App uebernimmt nur die Tabellen, die sie kennt
-(INSERT ... SELECT FROM gebiet.addr / gebiet.way), eine zusaetzliche Tabelle stoert aeltere Versionen nicht.
+Die Tabellen poi und wayinfo kamen spaeter dazu. Das Format bleibt 1: Die App uebernimmt nur die Tabellen, die sie
+kennt (INSERT ... SELECT FROM gebiet.addr / gebiet.way mit genannten Spalten), eine zusaetzliche Tabelle stoert
+aeltere Versionen nicht. Neuere Versionen uebernehmen wayinfo nur, wenn es die Tabelle gibt (aeltere Dateien
+haben keine: dann zeigt die App einfach kein Tempolimit und keine Spuren).
+In way.flags kamen spaeter die Bits 16, 32, 64, 128 dazu (Rad: Einbahn frei, schieben, Radweg, Radfahren erlaubt;
+kodierung.BIKE_BOTH_WAYS usw.). Aeltere Apps pruefen nur die Bits 1, 2, 4, 8 und uebergehen sie; in aelteren Dateien
+fehlen sie, dann navigiert die neue App mit Rad und zu Fuss wie bisher.
 Die Indexe der App auf "area" entfallen, weil es die Spalte in der Datei nicht gibt.
 """
 
@@ -45,13 +54,19 @@ class Gebietsdatei:
             "oneway INTEGER, name TEXT, south REAL, west REAL, north REAL, east REAL, nodes BLOB)"
         )
         self.db.execute("CREATE TABLE poi (cell INTEGER, lat REAL, lon REAL, kind TEXT, name TEXT, info TEXT)")
+        self.db.execute(
+            "CREATE TABLE wayinfo (id INTEGER PRIMARY KEY, maxspeed TEXT, maxspeed_fwd TEXT, maxspeed_back TEXT, "
+            "lanes TEXT, lanes_fwd TEXT, lanes_back TEXT)"
+        )
         self.db.execute("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT)")
         self._addr = []
         self._way = []
         self._poi = []
+        self._info = []
         self.addr_count = 0
         self.way_count = 0
         self.poi_count = 0
+        self.wayinfo_count = 0
         # Rechteck um alle Daten: Sued, West, Nord, Ost
         self.bbox = [90.0, 180.0, -90.0, -180.0]
 
@@ -77,6 +92,12 @@ class Gebietsdatei:
         if len(self._way) >= _BATCH:
             self._flush()
 
+    def add_way_info(self, row):
+        """row = (id, maxspeed, maxspeed_fwd, maxspeed_back, lanes, lanes_fwd, lanes_back), siehe kodierung.way_info_row."""
+        self._info.append(row)
+        if len(self._info) >= _BATCH:
+            self._flush()
+
     def add_poi(self, row):
         """row = (cell, lat, lon, kind, name, info), siehe orte.poi_row."""
         self._poi.append(row)
@@ -97,6 +118,14 @@ class Gebietsdatei:
                 self._way,
             )
             self._way = []
+        if self._info:
+            # Wie bei way: eine doppelte Kennung wird uebergangen.
+            self.db.executemany(
+                "INSERT OR IGNORE INTO wayinfo (id, maxspeed, maxspeed_fwd, maxspeed_back, lanes, lanes_fwd, lanes_back) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                self._info,
+            )
+            self._info = []
         if self._poi:
             self.db.executemany("INSERT INTO poi (cell, lat, lon, kind, name, info) VALUES (?, ?, ?, ?, ?, ?)", self._poi)
             self._poi = []
@@ -106,6 +135,9 @@ class Gebietsdatei:
         """Schreibt Indexe und Angaben zur Datei, raeumt auf und schliesst. @return die Angaben als dict."""
         self._flush()
         self.way_count = self.db.execute("SELECT count(*) FROM way").fetchone()[0]
+        # Angaben nur zu Strassen, die es in der Datei auch gibt.
+        self.db.execute("DELETE FROM wayinfo WHERE id NOT IN (SELECT id FROM way)")
+        self.wayinfo_count = self.db.execute("SELECT count(*) FROM wayinfo").fetchone()[0]
         if with_indexes:
             self.db.execute("CREATE INDEX addr_cell ON addr (cell)")
             self.db.execute("CREATE INDEX way_south ON way (south)")
@@ -124,6 +156,7 @@ class Gebietsdatei:
             "addr_count": str(self.addr_count),
             "way_count": str(self.way_count),
             "poi_count": str(self.poi_count),
+            "wayinfo_count": str(self.wayinfo_count),
             "indexes": "1" if with_indexes else "0",
         }
         self.db.executemany("INSERT INTO meta (key, value) VALUES (?, ?)", sorted(meta.items()))

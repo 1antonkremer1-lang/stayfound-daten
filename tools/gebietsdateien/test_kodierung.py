@@ -154,7 +154,8 @@ class FromTagsTest(unittest.TestCase):
     def test_access_private(self):
         self.check({"highway": "residential", "access": "private"}, (6, 7, 0, ""))
         self.check({"highway": "residential", "access": "no", "foot": "yes"}, (6, 3, 0, ""))
-        self.check({"highway": "residential", "access": "no", "bicycle": "designated"}, (6, 5, 0, ""))
+        # bicycle=designated: dazu "gut fuer das Rad" und "Radfahren erlaubt" (neue Bits ab 64, siehe test_rad_und_fuss_zusatz)
+        self.check({"highway": "residential", "access": "no", "bicycle": "designated"}, (6, 5 | k.BIKE_WAY | k.BIKE_RIDE, 0, ""))
         self.check({"highway": "residential", "access": "private", "motor_vehicle": "yes"}, (6, 6, 0, ""))
         # andere Werte von access sperren nichts
         self.check({"highway": "residential", "access": "destination"}, (6, 0, 0, ""))
@@ -162,7 +163,7 @@ class FromTagsTest(unittest.TestCase):
     def test_vehicle(self):
         # vehicle=no: Auto gesperrt (motor = vehicle), Rad gesperrt (keine bicycle-Angabe)
         self.check({"highway": "residential", "vehicle": "no"}, (6, 3, 0, ""))
-        self.check({"highway": "residential", "vehicle": "no", "bicycle": "yes"}, (6, 1, 0, ""))
+        self.check({"highway": "residential", "vehicle": "no", "bicycle": "yes"}, (6, 1 | k.BIKE_RIDE, 0, ""))
         # motor_vehicle geht vor vehicle, das Rad bleibt gesperrt
         self.check({"highway": "residential", "vehicle": "private", "motor_vehicle": "yes"}, (6, 2, 0, ""))
 
@@ -174,7 +175,7 @@ class FromTagsTest(unittest.TestCase):
     def test_einzelverbote(self):
         self.check({"highway": "tertiary", "bicycle": "no"}, (4, 2, 0, ""))
         self.check({"highway": "tertiary", "foot": "no"}, (4, 4, 0, ""))
-        self.check({"highway": "trunk", "foot": "yes", "bicycle": "yes"}, (1, 6, 0, ""))
+        self.check({"highway": "trunk", "foot": "yes", "bicycle": "yes"}, (1, 6 | k.BIKE_RIDE, 0, ""))
 
     def test_kreisverkehr(self):
         self.check({"highway": "tertiary", "junction": "roundabout"}, (4, 8, 1, ""))
@@ -187,6 +188,24 @@ class FromTagsTest(unittest.TestCase):
         for value in ("-1", "reverse"):
             self.check({"highway": "residential", "oneway": value}, (6, 0, -1, ""))
         self.check({"highway": "residential", "oneway": "alternating"}, (6, 0, 0, ""))
+
+    def test_rad_und_fuss_zusatz(self):
+        # Dieselben Beispiele wie RoadProfilesTest.newFlags in core (Roads.fromTags).
+        self.check({"highway": "residential", "oneway": "yes", "oneway:bicycle": "no"}, (6, k.BIKE_BOTH_WAYS, 1, ""))
+        self.check({"highway": "residential", "cycleway": "opposite_lane"}, (6, k.BIKE_BOTH_WAYS, 0, ""))
+        self.check({"highway": "residential", "bicycle": "dismount"}, (6, k.BIKE_DISMOUNT, 0, ""))
+        self.check({"highway": "secondary", "cycleway:right": "track"}, (3, k.BIKE_WAY, 0, ""))
+        self.check({"highway": "residential", "bicycle_road": "yes"}, (6, k.BIKE_WAY, 0, ""))
+        self.check({"highway": "footway", "bicycle": "yes"}, (11, k.NO_CAR | k.BIKE_RIDE, 0, ""))
+        self.check({"highway": "path", "bicycle": "designated"}, (10, k.NO_CAR | k.BIKE_WAY | k.BIKE_RIDE, 0, ""))
+        self.check({"highway": "primary", "motorroad": "yes"}, (2, k.NO_BIKE | k.NO_FOOT, 0, ""))
+        # Ohne die neuen Angaben wie bisher
+        self.check({"highway": "residential"}, (6, 0, 0, ""))
+
+    def test_alte_bits_unveraendert(self):
+        # Aeltere Apps lesen nur die Bits 1, 2, 4, 8: Die neuen liegen alle darueber.
+        for bit in (k.BIKE_BOTH_WAYS, k.BIKE_DISMOUNT, k.BIKE_WAY, k.BIKE_RIDE):
+            self.assertEqual(bit & (k.NO_CAR | k.NO_BIKE | k.NO_FOOT | k.ROUNDABOUT), 0)
 
     def test_nicht_nutzbar(self):
         self.assertIsNone(k.from_tags({"highway": "pedestrian", "area": "yes"}, 5))
@@ -261,6 +280,35 @@ class WayRowTest(unittest.TestCase):
         self.assertIsNone(k.way_row(1, {"building": "yes"}, *nodes))
         self.assertIsNone(k.way_row(1, {"highway": "pedestrian", "area": "yes"}, *nodes))
         self.assertIsNotNone(k.way_row(1, {"highway": "road"}, *nodes))
+
+
+class WayInfoRowTest(unittest.TestCase):
+    """Wie RoadInfoTest.angabenAusDerKarte (RoadTags.fromTags)."""
+
+    def test_ohne_angaben_keine_zeile(self):
+        self.assertIsNone(k.way_info_row(7, {"highway": "residential", "name": "X"}))
+        self.assertIsNone(k.way_info_row(7, {"maxspeed": "  ", "turn:lanes": ""}))
+
+    def test_rohtext_in_spaltenfolge(self):
+        tags = {
+            "maxspeed": " 50 ", "maxspeed:backward": "30", "turn:lanes:forward": "left|through",
+            "turn:lanes": "", "highway": "primary",
+        }
+        self.assertEqual(k.way_info_row(7, tags), (7, "50", None, "30", None, "left|through", None))
+
+    def test_zu_lang_faellt_weg(self):
+        self.assertIsNone(k.way_info_row(7, {"maxspeed": "5" * (k.WAY_INFO_MAX_LENGTH + 1)}))
+        self.assertEqual(
+            k.way_info_row(7, {"maxspeed": "5" * k.WAY_INFO_MAX_LENGTH, "turn:lanes": "x" * 101}),
+            (7, "5" * 100, None, None, None, None, None),
+        )
+
+    def test_schluessel_wie_in_der_app(self):
+        # RoadTags.KEYS in RoadInfo.kt
+        self.assertEqual(
+            k.WAY_INFO_KEYS,
+            ("maxspeed", "maxspeed:forward", "maxspeed:backward", "turn:lanes", "turn:lanes:forward", "turn:lanes:backward"),
+        )
 
 
 if __name__ == "__main__":

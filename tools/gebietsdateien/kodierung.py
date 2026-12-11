@@ -7,6 +7,7 @@ Quellen:
   core/src/main/kotlin/de/gpsstandort/core/OfflineAddresses.kt  (Adressen)
   core/src/main/kotlin/de/gpsstandort/core/Roads.kt             (Strassen)
   app/src/main/java/de/gpsstandort/jetzt/RoadStore.kt           (Spalten der Tabelle way)
+  core/src/main/kotlin/de/gpsstandort/core/RoadInfo.kt          (Tempolimit und Spuren, Tabelle wayinfo)
 """
 
 import math
@@ -119,6 +120,17 @@ NO_CAR = 1
 NO_BIKE = 2
 NO_FOOT = 4
 ROUNDABOUT = 8
+# Spaeter dazugekommen, gleiche Spalte flags (Roads.BIKE_BOTH_WAYS usw.). Aeltere Apps pruefen nur die Bits oben
+# und uebergehen diese; in aelteren Dateien fehlen sie, dann rechnet die App wie bisher.
+BIKE_BOTH_WAYS = 16
+BIKE_DISMOUNT = 32
+BIKE_WAY = 64
+BIKE_RIDE = 128
+
+_BIKE_OPPOSITE = ("opposite", "opposite_lane", "opposite_track")
+_CYCLEWAY_KEYS = ("cycleway", "cycleway:right", "cycleway:left", "cycleway:both")
+_BIKE_LANES = ("lane", "track", "shared_lane", "share_busway")
+_BIKE_ALLOWED = ("yes", "designated", "permissive")
 
 # Roads.kinds: die Stelle in der Liste ist die Nummer der Strassenart
 KINDS = [
@@ -207,6 +219,23 @@ def from_tags(tags, node_count):
     if foot_blocked:
         flags |= NO_FOOT
 
+    # Kraftfahrstrasse: weder Rad noch zu Fuss.
+    if tags.get("motorroad") == "yes":
+        flags |= NO_BIKE | NO_FOOT
+    if tags.get("oneway:bicycle") == "no" or tags.get("cycleway") in _BIKE_OPPOSITE:
+        flags |= BIKE_BOTH_WAYS
+    if bicycle == "dismount":
+        flags |= BIKE_DISMOUNT
+    if (
+        bicycle == "designated"
+        or tags.get("bicycle_road") == "yes"
+        or tags.get("cyclestreet") == "yes"
+        or any(tags.get(key) in _BIKE_LANES for key in _CYCLEWAY_KEYS)
+    ):
+        flags |= BIKE_WAY
+    if bicycle in _BIKE_ALLOWED:
+        flags |= BIKE_RIDE
+
     junction = tags.get("junction")
     is_roundabout = junction == "roundabout" or junction == "circular"
     if is_roundabout:
@@ -290,3 +319,33 @@ def way_row(way_id, tags, node_ids, lat_e7_list, lon_e7_list):
         min(lats), min(lons), max(lats), max(lons),
         encode_nodes(node_ids, lats, lons),
     )
+
+
+# --------------------------------------------------------------------------------------
+# Tempolimit und Spuren (RoadInfo.kt, RoadTags.fromTags)
+# --------------------------------------------------------------------------------------
+
+# RoadTags.KEYS: die Angaben der Karte, in der Reihenfolge der Spalten der Tabelle wayinfo
+WAY_INFO_KEYS = ("maxspeed", "maxspeed:forward", "maxspeed:backward", "turn:lanes", "turn:lanes:forward", "turn:lanes:backward")
+
+# RoadTags.MAX_LENGTH: laengere Werte sind kaputt und werden nicht gespeichert
+WAY_INFO_MAX_LENGTH = 100
+
+
+def way_info_row(way_id, tags):
+    """Eine Zeile der Tabelle wayinfo, oder None, wenn die Strasse keine dieser Angaben hat.
+    Spiegelt RoadTags.fromTags: Werte als Rohtext, ohne Leerraum am Rand; leere und zu lange fallen weg.
+
+    @return (id, maxspeed, maxspeed_fwd, maxspeed_back, lanes, lanes_fwd, lanes_back)
+    """
+    values = []
+    for key in WAY_INFO_KEYS:
+        value = tags.get(key)
+        if value is not None:
+            value = value.strip()
+            if not value or len(value) > WAY_INFO_MAX_LENGTH:
+                value = None
+        values.append(value)
+    if all(v is None for v in values):
+        return None
+    return (way_id,) + tuple(values)

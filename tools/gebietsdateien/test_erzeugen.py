@@ -50,6 +50,8 @@ FIXTURE = """<?xml version='1.0' encoding='UTF-8'?>
     <tag k="highway" v="residential"/>
     <tag k="name" v="Marktplatz"/>
     <tag k="oneway" v="yes"/>
+    <tag k="maxspeed" v="30"/>
+    <tag k="turn:lanes" v="left|through"/>
   </way>
   <way id="101" version="1" timestamp="2024-01-01T00:00:00Z">
     <nd ref="1"/><nd ref="3"/>
@@ -59,6 +61,7 @@ FIXTURE = """<?xml version='1.0' encoding='UTF-8'?>
   <way id="102" version="1" timestamp="2024-01-01T00:00:00Z">
     <nd ref="1"/><nd ref="2"/>
     <tag k="highway" v="construction"/>
+    <tag k="maxspeed" v="10"/>
   </way>
   <way id="103" version="1" timestamp="2024-01-01T00:00:00Z">
     <nd ref="1"/><nd ref="999"/>
@@ -111,6 +114,9 @@ class DatenbankTest(unittest.TestCase):
             row = kodierung.way_row(7, {"highway": "residential"}, [1, 2], [500000000, 500010000], [100000000, 100020000])
             target.add_way(row)
             target.add_way(row)  # doppelte Kennung wird uebergangen
+            target.add_way_info(kodierung.way_info_row(7, {"maxspeed": "50"}))
+            target.add_way_info(kodierung.way_info_row(7, {"maxspeed": "70"}))  # doppelt: die erste gilt
+            target.add_way_info(kodierung.way_info_row(8, {"maxspeed": "30"}))  # Strasse fehlt: faellt weg
             target.add_poi(orte.poi_row(50.1, 10.5, orte.TOILETS, {"amenity": "toilets", "fee": "no"}))
             meta = target.finish("x", "Testgebiet", "2024-01-01T00:00:00Z")
             self.assertEqual(meta["way_count"], "1")
@@ -125,6 +131,12 @@ class DatenbankTest(unittest.TestCase):
             self.assertEqual(columns("poi"), [
                 ("cell", "INTEGER"), ("lat", "REAL"), ("lon", "REAL"), ("kind", "TEXT"), ("name", "TEXT"), ("info", "TEXT"),
             ])
+            # Spalten wie in RoadStore.kt (Tabelle wayinfo, dort mit Spalte area)
+            self.assertEqual(columns("wayinfo"), [
+                ("id", "INTEGER"), ("maxspeed", "TEXT"), ("maxspeed_fwd", "TEXT"), ("maxspeed_back", "TEXT"),
+                ("lanes", "TEXT"), ("lanes_fwd", "TEXT"), ("lanes_back", "TEXT"),
+            ])
+            self.assertEqual(db.execute("SELECT * FROM wayinfo").fetchall(), [(7, "50", None, None, None, None, None)])
             indexes = dict(db.execute("SELECT name, sql FROM sqlite_master WHERE type = 'index' AND sql IS NOT NULL"))
             # Wortgleich mit OfflineAddressStore.kt und RoadStore.kt
             self.assertEqual(indexes, {
@@ -139,7 +151,7 @@ class DatenbankTest(unittest.TestCase):
                 "format": "1", "region_id": "x", "region_name": "Testgebiet",
                 "bbox_south": "50.0", "bbox_west": "10.0", "bbox_north": "50.2612", "bbox_east": "10.9627",
                 "osm_timestamp": "2024-01-01T00:00:00Z", "addr_count": "1", "way_count": "1", "poi_count": "1",
-                "indexes": "1",
+                "wayinfo_count": "1", "indexes": "1",
             })
             db.close()
 
@@ -232,8 +244,14 @@ class AblaufTest(unittest.TestCase):
                 (150260210960, 50.26, 10.96, "pharmacy", "Löwen-Apotheke", "oh=Mo-Fr 08:00-18:00"),
                 (150000210000, 50.0001, 10.0002, "playground", "", ""),
             ])
+            # Tempolimit und Spuren nur fuer 100; 102 ist keine abgefragte Art.
+            self.assertEqual(
+                db.execute("SELECT * FROM wayinfo ORDER BY id").fetchall(),
+                [(100, "30", None, None, "left|through", None, None)],
+            )
             meta = dict(db.execute("SELECT key, value FROM meta"))
             db.close()
+            self.assertEqual(meta["wayinfo_count"], "1")
             self.assertEqual(meta["region_name"], "Bayern")
             self.assertEqual(meta["addr_count"], "2")
             self.assertEqual(meta["way_count"], "2")
