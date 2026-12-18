@@ -4,7 +4,7 @@
 amenity=hospital | emergency=yes | name=Klinikum Coburg	hospital	Klinikum Coburg	z=mit Notaufnahme
 amenity=hospital | name=Reha-Klinik	hospital	Reha-Klinik	
 amenity=pharmacy | name=Löwen-Apotheke | opening_hours=Mo-Fr 08:00-18:30; Sa 08:00-12:00 | phone=+49 9561 1234	pharmacy	Löwen-Apotheke	oh=Mo-Fr 08:00-18:30; Sa 08:00-12:00\ntel=+49 9561 1234
-emergency=defibrillator | defibrillator:location=Eingang links | indoor=yes	defibrillator		z=Eingang links
+emergency=defibrillator | defibrillator:location=Eingang links | indoor=yes	defibrillator		z=Eingang links\nl=im Gebäude
 emergency=defibrillator | indoor=yes | opening_hours=24/7	defibrillator		z=im Gebäude\noh=24/7
 highway=emergency_access_point | ref=CO-1234 | name=Waldweg	emergency_point	CO-1234	
 amenity=fuel | brand=Aral | contact:phone=09561 55	fuel	Aral	tel=09561 55
@@ -31,3 +31,17 @@ leisure=fitness_station	fitness
 leisure=playground | name=Spielplatz am Anger	playground	Spielplatz am Anger	
 shop=bakery | name=Bäcker	-		
 amenity=bench	-		
+amenity=atm | operator=Sparkasse Coburg	vending	Sparkasse Coburg	z=Geldautomat
+amenity=atm | name=Geldautomat Markt | cash_in=yes | opening_hours=24/7	vending	Geldautomat Markt	z=Geldautomat mit Einzahlung\noh=24/7
+amenity=bank | atm=yes | name=VR Bank | opening_hours=Mo-Fr 09:00-16:00	vending	VR Bank	z=Geldautomat in der Bank
+amenity=bank | name=Postbank	-		
+amenity=vending_machine | vending=cash	vending		z=Geld
+shop=vending_machine | name=Snackbox	vending	Snackbox	z=Automatenshop
+shop=convenience | name=Automatenshop Rödental | opening_hours=24/7	vending	Automatenshop Rödental	z=Automatenshop\noh=24/7
+shop=convenience | opening_hours=24/7 | automated=yes | brand=tegut teo	vending	tegut teo	z=Automatenshop\noh=24/7
+shop=convenience | opening_hours=24/7 | name=Tankstellenshop	-		
+shop=convenience | name=Spielautomaten Treff	-		
+amenity=toilets | level=-1 | indoor=yes | addr:housename=Hauptbahnhof	toilets		l=Hauptbahnhof, Untergeschoss, im Gebäude
+amenity=pharmacy | name=Bahnhof-Apotheke | level=1 | location=indoor	pharmacy	Bahnhof-Apotheke	l=1. Stock, im Gebäude
+amenity=drinking_water | location=outdoor | level=0;1	drinking_water		l=Ebene 0;1, draußen
+leisure=playground | level=0 | addr:housename=Spielplatz am Anger | name=Spielplatz am Anger	playground	Spielplatz am Anger	l=Erdgeschoss

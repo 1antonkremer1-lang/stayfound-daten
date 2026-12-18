@@ -151,9 +151,60 @@ class DatenbankTest(unittest.TestCase):
                 "format": "1", "region_id": "x", "region_name": "Testgebiet",
                 "bbox_south": "50.0", "bbox_west": "10.0", "bbox_north": "50.2612", "bbox_east": "10.9627",
                 "osm_timestamp": "2024-01-01T00:00:00Z", "addr_count": "1", "way_count": "1", "poi_count": "1",
-                "wayinfo_count": "1", "indexes": "1",
+                "wayinfo_count": "1", "indexes": "1", "poi_located_count": "0",
             })
             db.close()
+
+    def test_umgebung_setzt_lage(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "x.sqlite")
+            target = datenbank.Gebietsdatei(path)
+            # WC im Bahnhof (mit Stockwerk), Haltestelle im Bahnhof (bekommt nichts), Apotheke draussen
+            target.add_poi(orte.poi_row(50.0005, 10.0005, orte.TOILETS, {"amenity": "toilets", "level": "1"}))
+            target.add_poi(orte.poi_row(50.0006, 10.0006, orte.TRANSIT_STOP, {"railway": "station"}))
+            target.add_poi(orte.poi_row(50.0100, 10.0100, orte.PHARMACY, {"amenity": "pharmacy"}))
+            around = orte.Umgebung()
+            around.add(orte.umgebung({"railway": "station"}), [50.0, 50.0, 50.001, 50.001, 50.0], [10.0, 10.001, 10.001, 10.0, 10.0])
+            self.assertEqual(target.add_surroundings(around), 1)
+            meta = target.finish("x", "Testgebiet", "2024-01-01T00:00:00Z")
+            self.assertEqual(meta["poi_located_count"], "1")
+            db = sqlite3.connect(path)
+            infos = [r[0] for r in db.execute("SELECT info FROM poi ORDER BY lat")]
+            db.close()
+            self.assertEqual(infos, ["l=im Bahnhof, 1. Stock", "z=Bahnhof", ""])
+
+    def test_pruefsummen_datei(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "bayern.sqlite.gz")
+            with open(path, "wb") as out:
+                out.write(b"abc")
+            sha = hashlib.sha256(b"abc").hexdigest()
+            erzeugen.write_sha256(path, sha)
+            with open(path + ".sha256", encoding="ascii") as source:
+                self.assertEqual(source.read(), sha + "  bayern.sqlite.gz\n")
+            with self.assertRaises(ValueError):
+                erzeugen.write_sha256(path, "kaputt")
+
+    def test_karten_pruefsummen(self):
+        self.assertEqual(len(erzeugen.karten_liste("deutschland")), 16)
+        self.assertEqual(erzeugen.karten_liste("europe/austria.map, europe/austria.map"), ["europe/austria.map"])
+        with self.assertRaises(ValueError):
+            erzeugen.karten_liste("../geheim.map")
+        with tempfile.TemporaryDirectory() as folder:
+            liste = os.path.join(folder, "karten-pruefsummen.json")
+            karte = os.path.join(folder, "a.map")
+            with open(karte, "wb") as out:
+                out.write(b"x" * 10)
+            erzeugen.karten_summe(liste, "europe/b.map", karte)
+            erzeugen.karten_summe(liste, "europe/a.map", karte, "Mon, 01 Jan 2024 00:00:00 GMT")
+            with open(karte, "wb") as out:
+                out.write(b"y" * 5)
+            erzeugen.karten_summe(liste, "europe/b.map", karte)
+            with open(liste, encoding="utf-8") as source:
+                data = json.load(source)
+            self.assertEqual([k["pfad"] for k in data["karten"]], ["europe/a.map", "europe/b.map"])
+            self.assertEqual(data["karten"][1], {"pfad": "europe/b.map", "bytes": 5, "sha256": hashlib.sha256(b"y" * 5).hexdigest()})
+            self.assertEqual(data["karten"][0]["stand"], "Mon, 01 Jan 2024 00:00:00 GMT")
 
     def test_gzip_und_pruefsumme(self):
         with tempfile.TemporaryDirectory() as folder:

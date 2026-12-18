@@ -64,5 +64,43 @@ class OrteTest(unittest.TestCase):
                 self.assertTrue(any(key in angaben(row[0]) for key in orte.KEYS), row[0])
 
 
+class UmgebungTest(unittest.TestCase):
+    # Quadrat 50.000..50.001 / 10.000..10.001 als Bahnhof, darin ein kleineres Einkaufszentrum
+    BAHNHOF = ([50.0, 50.0, 50.001, 50.001, 50.0], [10.0, 10.001, 10.001, 10.0, 10.0])
+    CENTER = ([50.0004, 50.0004, 50.0006, 50.0006, 50.0004], [10.0004, 10.0006, 10.0006, 10.0004, 10.0004])
+
+    def test_regeln(self):
+        self.assertEqual(orte.umgebung({"railway": "station", "name": "Hbf"}), ("im Bahnhof", orte.TRANSIT_STOP))
+        self.assertEqual(orte.umgebung({"shop": "mall"}), ("im Einkaufszentrum", None))
+        self.assertIsNone(orte.umgebung({"building": "yes"}))
+
+    def test_kleinster_umriss_gewinnt(self):
+        around = orte.Umgebung()
+        around.add(orte.umgebung({"railway": "station"}), *self.BAHNHOF)
+        around.add(orte.umgebung({"shop": "mall"}), *self.CENTER)
+        self.assertEqual(around.text(50.0005, 10.0005, orte.TOILETS), "im Einkaufszentrum")
+        self.assertEqual(around.text(50.0002, 10.0002, orte.TOILETS), "im Bahnhof")
+        self.assertIsNone(around.text(50.0002, 10.0002, orte.TRANSIT_STOP))
+        self.assertIsNone(around.text(50.002, 10.0002, orte.TOILETS))
+
+    def test_nicht_im_dreieck(self):
+        around = orte.Umgebung()
+        around.add(orte.umgebung({"amenity": "hospital"}), [50.0, 50.0, 50.001, 50.0], [10.0, 10.001, 10.0, 10.0])
+        self.assertEqual(around.text(50.0002, 10.0002, orte.TOILETS), "im Krankenhaus")
+        self.assertIsNone(around.text(50.0009, 10.0009, orte.TOILETS))
+        self.assertIsNone(around.text(50.0002, 10.0002, orte.HOSPITAL))
+
+    def test_riesige_umrisse_zaehlen_nicht(self):
+        around = orte.Umgebung()
+        around.add(orte.umgebung({"railway": "station"}), [50.0, 50.0, 50.2, 50.2, 50.0], [10.0, 10.2, 10.2, 10.0, 10.0])
+        self.assertEqual(len(around), 0)
+
+    def test_lage_davor(self):
+        self.assertEqual(orte.mit_umgebung("", "im Bahnhof"), "l=im Bahnhof")
+        self.assertEqual(orte.mit_umgebung("fee=no", "im Bahnhof"), "fee=no\nl=im Bahnhof")
+        self.assertEqual(orte.mit_umgebung("fee=no\nl=1. Stock", "im Bahnhof"), "fee=no\nl=im Bahnhof, 1. Stock")
+        self.assertEqual(orte.mit_umgebung("l=im Bahnhof", "im Bahnhof"), "l=im Bahnhof")
+
+
 if __name__ == "__main__":
     unittest.main()

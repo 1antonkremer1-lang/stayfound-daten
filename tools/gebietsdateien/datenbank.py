@@ -67,6 +67,7 @@ class Gebietsdatei:
         self.way_count = 0
         self.poi_count = 0
         self.wayinfo_count = 0
+        self.poi_located = 0
         # Rechteck um alle Daten: Sued, West, Nord, Ost
         self.bbox = [90.0, 180.0, -90.0, -180.0]
 
@@ -105,6 +106,24 @@ class Gebietsdatei:
         self._grow(row[1], row[2], row[1], row[2])
         if len(self._poi) >= _BATCH:
             self._flush()
+
+    def add_surroundings(self, surroundings):
+        """Setzt bei allen Orten, die in einem Umriss aus surroundings (orte.Umgebung) liegen, die Lage davor
+        ("l=im Bahnhof, 1. Stock"). Erst aufrufen, wenn alle Orte da sind. @return so viele Orte bekamen eine Lage."""
+        import orte
+
+        self._flush()
+        changed = []
+        for rowid, lat, lon, kind, info in self.db.execute("SELECT rowid, lat, lon, kind, info FROM poi"):
+            text = surroundings.text(lat, lon, kind)
+            if text is not None:
+                new = orte.mit_umgebung(info or "", text)
+                if new != info:
+                    changed.append((new, rowid))
+        self.db.executemany("UPDATE poi SET info = ? WHERE rowid = ?", changed)
+        self.db.commit()
+        self.poi_located = len(changed)
+        return len(changed)
 
     def _flush(self):
         if self._addr:
@@ -157,6 +176,7 @@ class Gebietsdatei:
             "way_count": str(self.way_count),
             "poi_count": str(self.poi_count),
             "wayinfo_count": str(self.wayinfo_count),
+            "poi_located_count": str(self.poi_located),
             "indexes": "1" if with_indexes else "0",
         }
         self.db.executemany("INSERT INTO meta (key, value) VALUES (?, ?)", sorted(meta.items()))
