@@ -57,6 +57,23 @@ class OrteTest(unittest.TestCase):
         row = orte.poi_row(50.26120001, 10.96270004, orte.TOILETS, tags)
         self.assertEqual(row, (kodierung.cell_key(50.2612, 10.9627), 50.2612, 10.9627, "toilets", "", "fee=no"))
 
+    def test_neue_arten_aendern_bekannte_nicht(self):
+        # Punkte 39/44: Was schon eine Art hatte, behaelt sie (aeltere Apps wuerden es sonst verlieren).
+        self.assertEqual(orte.classify({"amenity": "hospital", "emergency": "yes"}), orte.HOSPITAL)
+        self.assertEqual(orte.classify({"amenity": "toilets", "internet_access": "wlan", "internet_access:fee": "no"}),
+                         orte.TOILETS)
+        self.assertEqual(orte.classify({"amenity": "shelter", "tourism": "picnic_site"}), orte.SHELTER)
+        self.assertEqual(orte.classify({"emergency": "defibrillator", "emergency_ward": "x"}), orte.DEFIBRILLATOR)
+        self.assertEqual(orte.classify({"leisure": "pitch", "sport": "soccer;skateboard"}), orte.SKATEPARK)
+        self.assertIsNone(orte.classify({"leisure": "swimming_pool", "access": "private", "name": "Pool"}))
+
+    def test_hundekotbeutel_nur_im_automaten_filter(self):
+        # Punkt 46: keine eigene Art, nur ein Automat mit dem Zusatz "Hundekotbeutel" (Haken im Filter der App).
+        self.assertNotIn("excrement_bags", orte.KINDS)
+        self.assertFalse(any("hund" in kind or "dog" in kind for kind in orte.KINDS))
+        tags = {"amenity": "vending_machine", "vending": "excrement_bags"}
+        self.assertEqual((orte.classify(tags), orte.info(orte.VENDING, tags)), (orte.VENDING, "z=Hundekotbeutel"))
+
     def test_filter_schluessel_decken_alle_regeln(self):
         # Jede Regel in classify braucht einen dieser Schluessel, sonst kaeme das Objekt nie bei Python an.
         for row in beispiele():

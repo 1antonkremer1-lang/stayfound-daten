@@ -29,15 +29,28 @@ VENDING = "vending"
 SKATEPARK = "skatepark"
 FITNESS = "fitness"
 PLAYGROUND = "playground"
+# Seit 19.12. (Auftrag Punkte 39 und 44). Aeltere Apps kennen diese Schluessel nicht und uebergehen solche Orte.
+EMERGENCY_WARD = "emergency_ward"
+RESCUE_STATION = "rescue_station"
+EMERGENCY_PHONE = "emergency_phone"
+PARKING = "parking"
+REST_AREA = "rest_area"
+CAMPING = "camping"
+WIFI = "wifi"
+PITCH = "pitch"
+SWIMMING = "swimming"
 
 KINDS = (
     HOSPITAL, PHARMACY, DEFIBRILLATOR, EMERGENCY_POINT, FUEL, CHARGING_CAR, CHARGING_BIKE, BICYCLE_REPAIR,
     TRANSIT_STOP, TOILETS, DRINKING_WATER, SHELTER, VENDING, SKATEPARK, FITNESS, PLAYGROUND,
+    EMERGENCY_WARD, RESCUE_STATION, EMERGENCY_PHONE, PARKING, REST_AREA, CAMPING, WIFI, PITCH, SWIMMING,
 )
 
 # Nur Objekte mit einer dieser Angaben koennen ein Ort sein (fuer den Filter beim Lesen). "shop" kam fuer die
-# Automatenshops dazu, "aeroway" nur fuer die Umgebung (Flughafen-Terminal, siehe UMGEBUNG).
-KEYS = ("amenity", "emergency", "leisure", "highway", "railway", "public_transport", "shop", "aeroway")
+# Automatenshops dazu, "aeroway" nur fuer die Umgebung (Flughafen-Terminal, siehe UMGEBUNG), "tourism" fuer Huetten,
+# Camping und Picknickplaetze, "internet_access" fuer freies WLAN.
+KEYS = ("amenity", "emergency", "leisure", "highway", "railway", "public_transport", "shop", "aeroway", "tourism",
+        "internet_access")
 
 _AMENITY = {
     "hospital": HOSPITAL,
@@ -49,7 +62,21 @@ _AMENITY = {
     "vending_machine": VENDING,
     # Geldautomaten (Auftrag 18.12. Punkt 6) laufen als Automat mit eigener Filter-Gruppe in der App.
     "atm": VENDING,
+    # Seit 19.12. (Punkt 44)
+    "parking": PARKING,
+    "public_bath": SWIMMING,
 }
+_RESCUE_EMERGENCY = ("mountain_rescue", "water_rescue", "lifeguard", "lifeguard_base", "lifeguard_tower")
+_TOURISM = {
+    "wilderness_hut": SHELTER,
+    "alpine_hut": SHELTER,
+    "camp_site": CAMPING,
+    "caravan_site": CAMPING,
+    "picnic_site": REST_AREA,
+}
+_PITCH_NAMES = {"soccer": "Fußball", "basketball": "Basketball", "table_tennis": "Tischtennis"}
+_PUBLIC_ACCESS = ("yes", "public", "customers", "permissive")
+_WIFI_ACCESS = ("wlan", "wifi", "yes")
 _TRANSIT_RAILWAY = ("station", "halt", "tram_stop")
 _LEISURE = {"skatepark": SKATEPARK, "fitness_station": FITNESS, "playground": PLAYGROUND}
 
@@ -101,20 +128,47 @@ def classify(tags):
             return SHELTER
         if amenity == "bank" and tags.get("atm") == "yes":
             return VENDING
+    # Seit 19.12. (Punkte 39 und 44): erst nach den bisherigen Arten, damit nichts Bekanntes seine Art wechselt.
+    emergency = tags.get("emergency")
+    if emergency == "emergency_ward_entrance":
+        return EMERGENCY_WARD
+    if emergency in _RESCUE_EMERGENCY:
+        return RESCUE_STATION
+    if emergency == "phone":
+        return EMERGENCY_PHONE
     highway = tags.get("highway")
     if highway == "emergency_access_point":
         return EMERGENCY_POINT
     if highway == "bus_stop" or tags.get("railway") in _TRANSIT_RAILWAY or tags.get("public_transport") == "station":
         return TRANSIT_STOP
+    if highway == "rest_area" or highway == "services":
+        return REST_AREA
+    found = _TOURISM.get(tags.get("tourism"))
+    if found is not None:
+        return found
+    sports = [s.strip() for s in (tags.get("sport") or "").split(";")]
     leisure = tags.get("leisure")
     if leisure is not None:
         found = _LEISURE.get(leisure)
         if found is not None:
             return found
-        if leisure == "pitch" and any(s.strip() == "skateboard" for s in (tags.get("sport") or "").split(";")):
-            return SKATEPARK
+        if leisure == "pitch":
+            if "skateboard" in sports:
+                return SKATEPARK
+            if any(s in _PITCH_NAMES for s in sports):
+                return PITCH
+        if leisure in ("bathing_place", "water_park"):
+            return SWIMMING
+        # Ein Becken zaehlt nur oeffentlich (oder mit Namen): sonst waeren es oft Pools in Gaerten.
+        if leisure == "swimming_pool" and (tags.get("access") in _PUBLIC_ACCESS or tags.get("name") is not None):
+            return SWIMMING
+        if leisure == "sports_centre" and "swimming" in sports:
+            return SWIMMING
     if _is_automat_shop(tags):
         return VENDING
+    # Freies WLAN zuletzt: Die Angabe steht oft an Orten, die schon eine andere Art haben.
+    if tags.get("internet_access") in _WIFI_ACCESS and tags.get("internet_access:fee") == "no":
+        return WIFI
     return None
 
 
@@ -161,9 +215,9 @@ def _first(tags, *keys):
 def name(kind, tags):
     """Spiegelt PoiKinds.name: beim Rettungspunkt die Nummer (ref), sonst name oder Marke, beim Geldautomaten
     zuletzt der Betreiber."""
-    if kind == EMERGENCY_POINT:
+    if kind == EMERGENCY_POINT or kind == EMERGENCY_PHONE:
         return _clean(_first(tags, "ref", "name"))
-    if _is_atm(tags):
+    if _is_atm(tags) or kind == RESCUE_STATION or kind == EMERGENCY_WARD:
         return _clean(_first(tags, "name", "brand", "operator"))
     return _clean(_first(tags, "name", "brand"))
 
@@ -197,6 +251,63 @@ def _extra(kind, tags):
             return "Automatenshop"
         parts = [p.strip() for p in (tags.get("vending") or "").split(";")]
         return _clean(", ".join(VENDING_NAMES.get(p, p.replace("_", " ")) for p in parts if p))
+    return _extra_neu(kind, tags)
+
+
+def _extra_neu(kind, tags):
+    """Zusatz der Arten seit 19.12. (Punkte 39 und 44), spiegelt PoiKinds.extra."""
+    if kind == RESCUE_STATION:
+        emergency = tags.get("emergency")
+        if emergency == "mountain_rescue":
+            return "Bergwacht"
+        if emergency == "water_rescue":
+            return "Wasserrettung"
+        return "Rettungsschwimmer"
+    if kind == SHELTER:
+        tourism = tags.get("tourism")
+        if tourism == "wilderness_hut":
+            return "unbewirtschaftete Hütte"
+        if tourism == "alpine_hut":
+            return "Berghütte"
+        return ""
+    if kind == CAMPING:
+        return "Wohnmobil-Stellplatz" if tags.get("tourism") == "caravan_site" else ""
+    if kind == REST_AREA:
+        if tags.get("highway") == "services":
+            return "Raststätte"
+        if tags.get("tourism") == "picnic_site":
+            return "Picknickplatz"
+        return ""
+    if kind == PARKING:
+        parking = tags.get("parking")
+        if parking == "multi-storey":
+            return "Parkhaus"
+        if parking == "underground":
+            return "Tiefgarage"
+        park_ride = tags.get("park_ride")
+        if park_ride is not None and park_ride != "no":
+            return "Park and Ride"
+        return ""
+    if kind == PITCH:
+        names = []
+        for sport in (tags.get("sport") or "").split(";"):
+            label = _PITCH_NAMES.get(sport.strip())
+            if label is not None and label not in names:
+                names.append(label)
+        return ", ".join(names)
+    if kind == SWIMMING:
+        leisure = tags.get("leisure")
+        if leisure == "bathing_place":
+            return "Badestelle"
+        if leisure == "water_park":
+            return "Spaßbad"
+        if leisure == "swimming_pool":
+            indoor = tags.get("location") == "indoor" or tags.get("indoor") == "yes" or tags.get("covered") == "yes"
+            return "Hallenbad" if indoor else "Freibad"
+        return "Bad" if tags.get("amenity") == "public_bath" else "Schwimmbad"
+    if kind == WIFI:
+        ssid = _clean(tags.get("internet_access:ssid"))
+        return "WLAN " + ssid if ssid else ""
     return ""
 
 

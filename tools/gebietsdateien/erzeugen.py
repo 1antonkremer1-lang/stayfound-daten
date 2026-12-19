@@ -77,7 +77,7 @@ def read_pbf(path, target, index_spec):
         if not obj.is_way():
             continue
 
-        # Viele Linien (Parkplaetze, Sportplaetze, Feldwege ...) braucht keiner: gar nicht erst die Punkte holen.
+        # Viele Linien (Feldwege, Zaeune, private Parkplaetze ...) braucht keiner: gar nicht erst die Punkte holen.
         has_address = "addr:housenumber" in tags
         is_road = tags.get("highway") in kodierung.QUERY_HIGHWAYS
         kind = orte.classify(tags)
