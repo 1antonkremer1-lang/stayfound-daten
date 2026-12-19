@@ -291,9 +291,10 @@ class AblaufTest(unittest.TestCase):
                 (101, 3, 0, 6, 1, "A 73", 50.0, 10.0, 50.002, 10.002,
                  "00000000000000011DCD650005F5E100" "00000000000000031DCDB32005F62F20"),
             ])
-            # Orte: Apotheke (Punkt) und Spielplatz (Linie, Mitte des Rechtecks). Wartehaeuschen und Parkplatz sind
+            # Orte: Apotheke (Punkt), Parkplatz und Spielplatz (Linien, Mitte des Rechtecks). Wartehaeuschen sind
             # keine Orte, das Krankenhaus als Relation bleibt aus.
             self.assertEqual(db.execute("SELECT cell, lat, lon, kind, name, info FROM poi ORDER BY kind").fetchall(), [
+                (150000210000, 50.0001, 10.0002, "parking", "", ""),
                 (150260210960, 50.26, 10.96, "pharmacy", "Löwen-Apotheke", "oh=Mo-Fr 08:00-18:00"),
                 (150000210000, 50.0001, 10.0002, "playground", "", ""),
             ])
@@ -308,7 +309,7 @@ class AblaufTest(unittest.TestCase):
             self.assertEqual(meta["region_name"], "Bayern")
             self.assertEqual(meta["addr_count"], "2")
             self.assertEqual(meta["way_count"], "2")
-            self.assertEqual(meta["poi_count"], "2")
+            self.assertEqual(meta["poi_count"], "3")
             # Kein Zeitstempel im Dateikopf: juengste Aenderung der gelesenen Objekte
             self.assertEqual(meta["osm_timestamp"], "2024-02-03T04:05:06Z")
 
@@ -329,7 +330,7 @@ class AblaufTest(unittest.TestCase):
             self.assertEqual(entry["sha256"], hashlib.sha256(data).hexdigest())
             self.assertEqual(entry["bbox"], [50.0, 10.0, 50.2612, 10.9627])
             self.assertEqual(entry["datum"], "2024-02-03T04:05:06Z")
-            self.assertEqual(entry["orte"], 2)
+            self.assertEqual(entry["orte"], 3)
             self.assertEqual(entry["land"], "de")
 
     def test_leerer_auszug_ist_ein_fehler(self):
