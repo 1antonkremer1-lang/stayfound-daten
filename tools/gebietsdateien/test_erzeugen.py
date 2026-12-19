@@ -264,7 +264,9 @@ class AblaufTest(unittest.TestCase):
                 out.write(FIXTURE)
             ziel = os.path.join(folder, "out")
             erzeugen.main(["bauen", source, "--region", "bayern", "--ziel", ziel])
-            self.assertEqual(sorted(os.listdir(ziel)), ["bayern.info.json", "bayern.sqlite.gz"])
+            self.assertEqual(sorted(os.listdir(ziel)), ["bayern.info.json", "bayern.sqlite.gz", "bayern.sqlite.gz.sha256"])
+            with open(os.path.join(ziel, "bayern.sqlite.gz.sha256"), encoding="ascii") as summe:
+                self.assertEqual(summe.read(), "%s  bayern.sqlite.gz\n" % erzeugen.sha256_of(os.path.join(ziel, "bayern.sqlite.gz")))
 
             with open(os.path.join(ziel, "bayern.sqlite.gz"), "rb") as packed:
                 data = packed.read()
