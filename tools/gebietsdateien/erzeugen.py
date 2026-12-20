@@ -10,12 +10,21 @@ Aufrufe:
         gibt die Regionen als JSON-Liste aus (fuer den Arbeitsablauf bei GitHub)
   erzeugen.py url bayern
         gibt die Adresse des Auszugs bei Geofabrik aus
+  erzeugen.py karten-liste "deutschland" | "europe/austria.map,europe/switzerland.map"
+        gibt die Pfade der Kartendateien (Mapsforge) als JSON-Liste aus
+  erzeugen.py karten-summe karten-pruefsummen.json europe/germany/bayern.map bayern.map [--stand ...]
+        traegt die Pruefsumme einer geladenen Kartendatei in die Liste ein (die App prueft damit jede Karte)
+
+Pruefsummen (Auftrag 18.12., Punkt 29: "immer mit Pruefsumme"): Zu jeder Gebietsdatei entsteht <kennung>.sqlite.gz.sha256
+(Form wie sha256sum: "<hex>  <datei>"), die Summe steht ausserdem in info.json und index.json. Fuer die Kartendateien
+von Mapsforge (der Server dort bietet keine Pruefsummen an) fuehrt karten-pruefsummen.json je Pfad Groesse und sha256.
 
 Nur "bauen" braucht das Paket osmium (pyosmium, ab Version 4).
 """
 
 import argparse
 import datetime
+import hashlib
 import json
 import os
 import sys
@@ -44,6 +53,8 @@ def read_pbf(path, target, index_spec):
     )
     timestamp = processor.header.get("osmosis_replication_timestamp") or processor.header.get("timestamp") or ""
     newest = None
+    # Umrisse von Bahnhoefen, Einkaufszentren usw.: Danach bekommt jeder Ort darin seine Lage ("im Bahnhof").
+    surroundings = orte.Umgebung()
 
     for obj in processor:
         tags = obj.tags
@@ -66,11 +77,12 @@ def read_pbf(path, target, index_spec):
         if not obj.is_way():
             continue
 
-        # Viele Linien (Parkplaetze, Sportplaetze, Feldwege ...) braucht keiner: gar nicht erst die Punkte holen.
+        # Viele Linien (Feldwege, Zaeune, private Parkplaetze ...) braucht keiner: gar nicht erst die Punkte holen.
         has_address = "addr:housenumber" in tags
         is_road = tags.get("highway") in kodierung.QUERY_HIGHWAYS
         kind = orte.classify(tags)
-        if not has_address and not is_road and kind is None:
+        around = orte.umgebung(tags)
+        if not has_address and not is_road and kind is None and around is None:
             continue
 
         ids, lat_e7, lon_e7 = [], [], []
@@ -96,6 +108,9 @@ def read_pbf(path, target, index_spec):
             lat, lon = kodierung.way_center(lat_e7, lon_e7)
             target.add_poi(orte.poi_row(lat, lon, kind, tags))
 
+        if around is not None and complete and len(ids) >= 4 and ids[0] == ids[-1]:
+            surroundings.add(around, [v / 1e7 for v in lat_e7], [v / 1e7 for v in lon_e7])
+
         # Wie RoadStore.readWay: fehlt ein Punkt, wird die ganze Strasse ausgelassen.
         if complete and is_road:
             way_tags = dict((tag.k, tag.v) for tag in tags)
@@ -109,6 +124,8 @@ def read_pbf(path, target, index_spec):
 
     if not timestamp and newest is not None:
         timestamp = newest.astimezone(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    if len(surroundings):
+        target.add_surroundings(surroundings)
     return timestamp
 
 
@@ -148,6 +165,8 @@ def bauen(args):
     if not args.sqlite_behalten:
         os.remove(sqlite_path)
     datenbank.check_size(gz_path, args.max_bytes)
+    # Immer auch als eigene Datei neben der Gebietsdatei (die App holt sie, falls index.json keine Summe nennt).
+    write_sha256(gz_path, sha256)
 
     info = {
         "id": region_id,
@@ -170,6 +189,54 @@ def bauen(args):
         json.dump(info, out, ensure_ascii=False, indent=1)
         out.write("\n")
     print(json.dumps(info, ensure_ascii=False))
+
+
+def write_sha256(path, sha256):
+    """Schreibt <path>.sha256 in der Form von sha256sum ("<hex>  <dateiname>")."""
+    if len(sha256) != 64 or any(c not in "0123456789abcdef" for c in sha256):
+        raise ValueError("keine gueltige sha256-Summe: %r" % sha256)
+    with open(path + ".sha256", "w", encoding="ascii", newline="\n") as out:
+        out.write("%s  %s\n" % (sha256, os.path.basename(path)))
+    return path + ".sha256"
+
+
+def sha256_of(path):
+    digest = hashlib.sha256()
+    with open(path, "rb") as source:
+        for block in iter(lambda: source.read(1 << 20), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def karten_liste(text):
+    """Pfade der Mapsforge-Kartendateien: "deutschland" (alle 16 Bundeslaender) oder Pfade mit Komma."""
+    result = []
+    for part in [p.strip() for p in text.replace(";", ",").split(",") if p.strip()]:
+        if part.lower() == "deutschland":
+            result.extend("europe/germany/%s.map" % land for land in regionen.BUNDESLAENDER)
+        elif part.endswith(".map") and ".." not in part and not part.startswith("/"):
+            result.append(part)
+        else:
+            raise ValueError("unbekannte Karte: %r (erwartet z.B. europe/austria.map oder deutschland)" % part)
+    return list(dict.fromkeys(result))
+
+
+def karten_summe(liste, pfad, datei, stand=""):
+    """Traegt Groesse und sha256 von datei unter pfad in die Liste (JSON) ein, ersetzt einen alten Eintrag."""
+    data = {"format": 1, "karten": []}
+    if os.path.exists(liste):
+        with open(liste, encoding="utf-8") as source:
+            data = json.load(source)
+    entry = {"pfad": pfad, "bytes": os.path.getsize(datei), "sha256": sha256_of(datei)}
+    if stand:
+        entry["stand"] = stand
+    karten = [k for k in data.get("karten", []) if k.get("pfad") != pfad] + [entry]
+    data["karten"] = sorted(karten, key=lambda k: k["pfad"])
+    data["erzeugt"] = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    with open(liste, "w", encoding="utf-8") as out:
+        json.dump(data, out, ensure_ascii=False, indent=1)
+        out.write("\n")
+    return entry
 
 
 def index(args):
@@ -222,6 +289,17 @@ def main(argv=None):
     p = commands.add_parser("url", help="Adresse des Auszugs bei Geofabrik")
     p.add_argument("region")
     p.set_defaults(run=lambda a: print(regionen.url(a.region)))
+
+    p = commands.add_parser("karten-liste", help="Pfade der Mapsforge-Kartendateien als JSON-Liste")
+    p.add_argument("auswahl")
+    p.set_defaults(run=lambda a: print(json.dumps(karten_liste(a.auswahl))))
+
+    p = commands.add_parser("karten-summe", help="Pruefsumme einer Kartendatei in die Liste eintragen")
+    p.add_argument("liste")
+    p.add_argument("pfad")
+    p.add_argument("datei")
+    p.add_argument("--stand", default="", help="Stand der Datei beim Server (Last-Modified)")
+    p.set_defaults(run=lambda a: print(json.dumps(karten_summe(a.liste, a.pfad, a.datei, a.stand))))
 
     args = parser.parse_args(argv)
     try:

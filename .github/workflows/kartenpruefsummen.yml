@@ -1,0 +1,68 @@
+name: Pruefsummen der Kartendateien
+
+# Die Kartendateien (Kartenbild ohne Internet) kommen vom Mapsforge-Verzeichnis. Der Server dort bietet keine
+# Pruefsummen an. Dieser Ablauf laedt die gewaehlten Karten, rechnet ihre sha256-Summe und legt die Liste
+# karten-pruefsummen.json unter "Releases" (Marke "gebietsdateien") ab. Die App prueft jede geladene Karte damit
+# (Auftrag 18.12., Punkt 29). Mapsforge erneuert die Karten ab und zu; dann stimmt die Groesse nicht mehr, die App
+# prueft dann wie bisher nur Laenge und Kopf. Darum diesen Ablauf nach einer Erneuerung bei Mapsforge wieder starten.
+
+on:
+  workflow_dispatch:
+    inputs:
+      karten:
+        description: 'Pfade mit Komma (z.B. europe/austria.map), "deutschland" fuer alle 16 Bundeslaender'
+        required: true
+        default: deutschland,europe/austria.map,europe/switzerland.map
+
+permissions:
+  contents: write
+
+concurrency:
+  group: gebietsdateien
+  cancel-in-progress: false
+
+env:
+  MARKE: gebietsdateien
+  QUELLE: https://download.mapsforge.org/maps/v5/
+
+jobs:
+  summen:
+    name: Pruefsummen rechnen
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Bisherige Liste holen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/liste"
+          gh release download "$MARKE" --repo "$GITHUB_REPOSITORY" \
+            --pattern 'karten-pruefsummen.json' --dir "$RUNNER_TEMP/liste" || true
+
+      - name: Karten laden und Summen eintragen
+        env:
+          KARTEN: ${{ inputs.karten }}
+        run: |
+          liste="$RUNNER_TEMP/liste/karten-pruefsummen.json"
+          for pfad in $(python3 tools/gebietsdateien/erzeugen.py karten-liste "$KARTEN" | python3 -c 'import json,sys; print("\n".join(json.load(sys.stdin)))'); do
+            echo "Lade $QUELLE$pfad"
+            stand=$(curl --fail --silent --head --location --retry 5 --retry-all-errors "$QUELLE$pfad" \
+              | tr -d '\r' | sed -n 's/^[Ll]ast-[Mm]odified: //p' | tail -n 1)
+            curl --fail --location --silent --show-error --retry 8 --retry-delay 30 --retry-all-errors \
+              --user-agent "gebietsdateien (GitHub Actions)" --output "$RUNNER_TEMP/karte.map" "$QUELLE$pfad"
+            python3 tools/gebietsdateien/erzeugen.py karten-summe "$liste" "$pfad" "$RUNNER_TEMP/karte.map" --stand "$stand"
+            rm -f "$RUNNER_TEMP/karte.map"
+          done
+          cat "$liste"
+
+      - name: Hochladen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload "$MARKE" --repo "$GITHUB_REPOSITORY" --clobber "$RUNNER_TEMP/liste/karten-pruefsummen.json"

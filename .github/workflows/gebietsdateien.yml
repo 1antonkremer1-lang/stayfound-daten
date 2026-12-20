@@ -110,6 +110,13 @@ jobs:
           rm -f "$RUNNER_TEMP/auszug.osm.pbf"
           ls -l "$RUNNER_TEMP/out"
 
+      - name: Pruefsumme pruefen
+        # Die App laedt nur, was eine Pruefsumme hat (Auftrag 18.12., Punkt 29).
+        working-directory: ${{ runner.temp }}/out
+        env:
+          REGION: ${{ matrix.region }}
+        run: sha256sum --check "$REGION.sqlite.gz.sha256"
+
       - name: Groesse pruefen
         env:
           REGION: ${{ matrix.region }}
@@ -127,7 +134,8 @@ jobs:
         # --clobber ersetzt einen vorhandenen Anhang gleichen Namens.
         run: |
           gh release upload "$MARKE" --repo "$GITHUB_REPOSITORY" --clobber \
-            "$RUNNER_TEMP/out/$REGION.sqlite.gz" "$RUNNER_TEMP/out/$REGION.info.json"
+            "$RUNNER_TEMP/out/$REGION.sqlite.gz" "$RUNNER_TEMP/out/$REGION.sqlite.gz.sha256" \
+            "$RUNNER_TEMP/out/$REGION.info.json"
 
   index:
     name: index.json schreiben

@@ -4,7 +4,7 @@
 amenity=hospital | emergency=yes | name=Klinikum Coburg	hospital	Klinikum Coburg	z=mit Notaufnahme
 amenity=hospital | name=Reha-Klinik	hospital	Reha-Klinik	
 amenity=pharmacy | name=Löwen-Apotheke | opening_hours=Mo-Fr 08:00-18:30; Sa 08:00-12:00 | phone=+49 9561 1234	pharmacy	Löwen-Apotheke	oh=Mo-Fr 08:00-18:30; Sa 08:00-12:00\ntel=+49 9561 1234
-emergency=defibrillator | defibrillator:location=Eingang links | indoor=yes	defibrillator		z=Eingang links
+emergency=defibrillator | defibrillator:location=Eingang links | indoor=yes	defibrillator		z=Eingang links\nl=im Gebäude
 emergency=defibrillator | indoor=yes | opening_hours=24/7	defibrillator		z=im Gebäude\noh=24/7
 highway=emergency_access_point | ref=CO-1234 | name=Waldweg	emergency_point	CO-1234	
 amenity=fuel | brand=Aral | contact:phone=09561 55	fuel	Aral	tel=09561 55
@@ -26,8 +26,48 @@ amenity=vending_machine | vending=coffee;drinks	vending		z=Kaffee, Getränke
 amenity=vending_machine | vending=parking_tickets;flowers	vending		z=Parkscheine, flowers
 leisure=skatepark	skatepark		
 leisure=pitch | sport=skateboard;bmx	skatepark		
-leisure=pitch | sport=soccer	-		
+leisure=pitch | sport=soccer	pitch		z=Fußball
 leisure=fitness_station	fitness		
 leisure=playground | name=Spielplatz am Anger	playground	Spielplatz am Anger	
 shop=bakery | name=Bäcker	-		
 amenity=bench	-		
+amenity=atm | operator=Sparkasse Coburg	vending	Sparkasse Coburg	z=Geldautomat
+amenity=atm | name=Geldautomat Markt | cash_in=yes | opening_hours=24/7	vending	Geldautomat Markt	z=Geldautomat mit Einzahlung\noh=24/7
+amenity=bank | atm=yes | name=VR Bank | opening_hours=Mo-Fr 09:00-16:00	vending	VR Bank	z=Geldautomat in der Bank
+amenity=bank | name=Postbank	-		
+amenity=vending_machine | vending=cash	vending		z=Geld
+shop=vending_machine | name=Snackbox	vending	Snackbox	z=Automatenshop
+shop=convenience | name=Automatenshop Rödental | opening_hours=24/7	vending	Automatenshop Rödental	z=Automatenshop\noh=24/7
+shop=convenience | opening_hours=24/7 | automated=yes | brand=tegut teo	vending	tegut teo	z=Automatenshop\noh=24/7
+shop=convenience | opening_hours=24/7 | name=Tankstellenshop	-		
+shop=convenience | name=Spielautomaten Treff	-		
+amenity=toilets | level=-1 | indoor=yes | addr:housename=Hauptbahnhof	toilets		l=Hauptbahnhof, Untergeschoss, im Gebäude
+amenity=pharmacy | name=Bahnhof-Apotheke | level=1 | location=indoor	pharmacy	Bahnhof-Apotheke	l=1. Stock, im Gebäude
+amenity=drinking_water | location=outdoor | level=0;1	drinking_water		l=Ebene 0;1, draußen
+leisure=playground | level=0 | addr:housename=Spielplatz am Anger | name=Spielplatz am Anger	playground	Spielplatz am Anger	l=Erdgeschoss
+emergency=emergency_ward_entrance | operator=Klinikum Coburg	emergency_ward	Klinikum Coburg	
+emergency=mountain_rescue | name=Bergwacht Garmisch	rescue_station	Bergwacht Garmisch	z=Bergwacht
+emergency=water_rescue | operator=DLRG	rescue_station	DLRG	z=Wasserrettung
+emergency=lifeguard | opening_hours=Jun-Aug 10:00-18:00	rescue_station		z=Rettungsschwimmer\noh=Jun-Aug 10:00-18:00
+emergency=phone | ref=A73-12	emergency_phone	A73-12	
+amenity=parking | parking=multi-storey | name=Parkhaus Mitte | fee=yes	parking	Parkhaus Mitte	z=Parkhaus\nfee=yes
+amenity=parking | park_ride=train	parking		z=Park and Ride
+amenity=parking | access=private	-		
+highway=rest_area | name=Rastplatz Lautertal	rest_area	Rastplatz Lautertal	
+highway=services | name=Raststätte Frankenwald	rest_area	Raststätte Frankenwald	z=Raststätte
+tourism=picnic_site	rest_area		z=Picknickplatz
+tourism=camp_site | name=Campingplatz am See	camping	Campingplatz am See	
+tourism=caravan_site	camping		z=Wohnmobil-Stellplatz
+tourism=wilderness_hut | name=Biwak	shelter	Biwak	z=unbewirtschaftete Hütte
+tourism=alpine_hut | name=Coburger Hütte	shelter	Coburger Hütte	z=Berghütte
+leisure=pitch | sport=basketball;table_tennis	pitch		z=Basketball, Tischtennis
+leisure=pitch | sport=tennis	-		
+leisure=bathing_place | name=Badestelle Goldbergsee	swimming	Badestelle Goldbergsee	z=Badestelle
+leisure=swimming_pool | access=yes | indoor=yes	swimming		z=Hallenbad\nl=im Gebäude
+leisure=swimming_pool	-		
+leisure=sports_centre | sport=swimming | name=Aquaria	swimming	Aquaria	z=Schwimmbad
+amenity=public_bath | name=Stadtbad	swimming	Stadtbad	z=Bad
+internet_access=wlan | internet_access:fee=no | internet_access:ssid=BayernWLAN	wifi		z=WLAN BayernWLAN
+internet_access=wlan | internet_access:fee=yes	-		
+amenity=hospital | internet_access=wlan | internet_access:fee=no | name=Klinik	hospital	Klinik	
+amenity=vending_machine | vending=excrement_bags	vending		z=Hundekotbeutel
